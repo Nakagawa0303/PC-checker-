@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>かんたんPC診断</title>
+
+    <link rel="icon" type="image/png" href="/static/logo.png">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+</head>
+
+<body>
+
+    <header class="topbar">
+
+        <button id="menu-button"
+            onclick="toggleSidebar()"
+            aria-label="メニューの開閉"
+            aria-controls="sidebar"
+            aria-expanded="true">
+            ☰
+        </button>
+
+        <div class="app-brand">
+            <img src="/static/logo.png" alt="">
+            <span>かんたんPC診断</span>
+        </div>
+
+        <span id="last-update">計測中...</span>
+
+    </header>
+
+    <nav id="sidebar" aria-label="メニュー">
+
+        <button class="active" id="tab-overview"
+            aria-pressed="true"
+            onclick="switchPage('overview')">
+            総合診断
+        </button>
+
+        <button id="tab-details"
+            aria-pressed="false"
+            onclick="switchPage('details')">
+            詳細情報
+        </button>
+<button type="button" onclick="investigate()">
+    不調・遅延の原因調査
+</button>
+    </nav>
+
+    <main>
+
+        <!-- 総合診断画面 -->
+        <div id="page-overview">
+
+            <section class="summary">
+
+                <h1 id="overall-status" aria-live="polite">
+                    診断中...
+                </h1>
+
+                <p id="problem-parts" hidden></p>
+
+                <p id="advice">
+                    PCと通信の状態を確認しています。
+                </p>
+
+            </section>
+
+            <!-- ネットワーク経路図 -->
+            <section class="route-map">
+
+                <div class="route-path">
+
+                    <div class="route-node unknown" id="route-pc">
+                        <div class="device-icon pc-icon"></div>
+                        <strong>自身のPC</strong>
+                        <small id="route-pc-text">計測中</small>
+                    </div>
+
+                    <div class="route-node unknown" id="route-gateway">
+                        <div class="device-icon router-icon"></div>
+                        <strong>ルーター</strong>
+                        <small id="route-gateway-text">計測中</small>
+                    </div>
+
+                    <div class="route-node unknown" id="route-internet">
+                        <div class="device-icon globe-icon"></div>
+                        <strong>インターネット</strong>
+                        <small id="route-internet-text">計測中</small>
+                    </div>
+
+                    <div class="route-node unknown" id="route-service">
+                        <div class="device-icon server-icon"></div>
+                        <strong>利用先サービス</strong>
+                        <small id="route-service-text">未測定</small>
+                    </div>
+
+                </div>
+
+            </section>
+
+            <!-- 色の凡例 -->
+            <div class="legend">
+
+                <span>
+                    <i class="legend-dot normal"></i>
+                    良好
+                </span>
+
+                <span>
+                    <i class="legend-dot warning"></i>
+                    注意
+                </span>
+
+                <span>
+                    <i class="legend-dot unknown"></i>
+                    未測定・判定不能
+                </span>
+
+            </div>
+
+<div class="service-check">
+
+    <select id="service-select" aria-label="診断するサービス"
+        onchange="resetService()">
+
+        <option value="youtube">YouTube</option>
+        <option value="google">Google</option>
+        <option value="github">GitHub</option>
+        <option value="discord">Discord</option>
+        <option value="steam">Steam</option>
+        <option value="x">X</option>
+
+    </select>
+
+    <button id="service-button" onclick="checkService()">
+        接続を確認
+    </button>
+
+</div>
+
+<p id="service-result" aria-live="polite"></p>
+
+            <!-- 個別診断結果 -->
+            <section class="overview">
+
+                <div>
+                    <h2>PCの診断結果</h2>
+
+                    <h3 id="pc-status">測定中</h3>
+
+                    <p id="pc-message">
+                        情報を取得しています。
+                    </p>
+                </div>
+
+                <div>
+                    <h2>通信の診断結果</h2>
+
+                    <h3 id="network-status">測定中</h3>
+
+                    <p id="network-message">
+                        情報を取得しています。
+                    </p>
+                </div>
+
+            </section>
+
+        </div>
+
+        <!-- 詳細情報画面 -->
+        <div id="page-details" hidden>
+
+            <div class="details">
+
+                <!-- PC情報 -->
+                <section>
+
+                    <h2>PCの状態</h2>
+
+                    <div class="metric">
+
+                        <label for="cpu-bar">
+                            CPU
+                            <strong id="cpu-value">--</strong>
+                        </label>
+
+                        <progress id="cpu-bar"
+                            max="100" value="0"></progress>
+
+                    </div>
+
+                    <div class="metric">
+
+                        <label for="memory-bar">
+                            メモリ
+                            <strong id="memory-value">--</strong>
+                        </label>
+
+                        <progress id="memory-bar"
+                            max="100" value="0"></progress>
+
+                        <small id="memory-detail"></small>
+
+                    </div>
+
+                    <div class="metric">
+
+                        <label for="disk-bar">
+                            ストレージ容量
+                            <strong id="disk-value">--</strong>
+                        </label>
+
+                        <progress id="disk-bar"
+                            max="100" value="0"></progress>
+
+                        <small id="disk-detail"></small>
+
+                    </div>
+
+                </section>
+
+                <!-- 通信情報 -->
+                <section>
+
+                    <h2>通信の状態</h2>
+
+                    <h3>応答時間の推移（ms）</h3>
+
+                    <canvas id="ping-chart"
+                        width="560" height="170"></canvas>
+
+                    <small>
+                        直近60秒　青：Cloudflare　灰：Google
+                    </small>
+
+                    <div class="network-row">
+                        <span>反応の速さ</span>
+                        <strong id="latency">--</strong>
+                    </div>
+
+                    <div class="network-row">
+                        <span>通信の安定性</span>
+                        <strong id="jitter">--</strong>
+                    </div>
+
+                    <div class="network-row">
+                        <span>応答なし率</span>
+                        <strong id="packet-loss">--</strong>
+                    </div>
+
+                    <details>
+
+                        <summary>測定結果の詳細</summary>
+
+                        <p>
+                            Cloudflare：
+                            <span id="cloudflare-ping">--</span>
+                        </p>
+
+                        <p>
+                            Google：
+                            <span id="google-ping">--</span>
+                        </p>
+
+                        <small>
+                            各統計値はCloudflareへの計測結果を使用しています。
+                        </small>
+
+                    </details>
+
+                </section>
+
+            </div>
+
+        </div>
+
+    </main>
+<dialog id="investigation">
+
+    <h2>不調・遅延の原因調査</h2>
+
+    <p id="investigation-result"></p>
+
+    <small>
+        計測結果に基づく原因候補です。
+        実際の不調の原因を断定するものではありません。
+    </small>
+
+    <form method="dialog">
+        <button>閉じる</button>
+    </form>
+
+</dialog>
+</body>
+
+</html>
