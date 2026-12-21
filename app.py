@@ -1,15 +1,52 @@
-import psutil
-import subprocess
-import re
-import webbrowser
 import http.client
+import re
+import subprocess
 import time
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 
+import psutil
+from flask import Flask, jsonify, render_template
 from werkzeug.serving import make_server
 
-from flask import Flask, render_template, jsonify
-
 app = Flask(__name__)
+
+PC_RULES = {
+    "cpu_percent": {
+        "limit": 90,
+        "part": "CPU",
+        "message": "CPUの負荷が高くなっています。",
+        "advice": "使用していないアプリを閉じてみましょう。",
+    },
+    "memory_percent": {
+        "limit": 90,
+        "part": "メモリ",
+        "message": "メモリ不足の可能性があります。",
+        "advice": "不要なブラウザのタブを閉じてみましょう。",
+    },
+    "disk_percent": {
+        "limit": 95,
+        "part": "ストレージ",
+        "message": "ストレージの空き容量が不足しています。",
+        "advice": "不要なファイルを整理し、空き容量を確保しましょう。",
+    },
+}
+
+EXTERNAL_PING_HOSTS = {
+    "cloudflare_ping": "1.1.1.1",
+    "google_ping": "8.8.8.8",
+}
+PING_LIMITS = {"gateway_ping": 30, **dict.fromkeys(EXTERNAL_PING_HOSTS, 100)}
+
+SERVICES = {
+    "youtube": {"label": "YouTube", "host": "www.youtube.com"},
+    "google": {"label": "Google", "host": "www.google.com"},
+    "github": {"label": "GitHub", "host": "github.com"},
+    "discord": {"label": "Discord", "host": "discord.com"},
+    "steam": {"label": "Steam", "host": "store.steampowered.com"},
+    "x": {"label": "X", "host": "x.com"},
+}
+
 
 def get_pc_info():
     cpu = psutil.cpu_percent(interval=1)
@@ -26,6 +63,7 @@ def get_pc_info():
         "disk_total": round(disk.total / 1000**3, 1),
         "disk_free": round(disk.free / 1000**3, 1)
     }
+
 
 def measure_ping(host):
     try:
@@ -68,12 +106,10 @@ def get_gateway():
 
         for line in result.stdout.splitlines():
             parts = line.split()
-
-            if len(parts) == 5:
-                if parts[:2] == ["0.0.0.0", "0.0.0.0"]:
-                    if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", parts[2]):
-                        if parts[4].isdigit():
-                            routes.append((int(parts[4]), parts[2]))
+            if len(parts) != 5 or parts[:2] != ["0.0.0.0", "0.0.0.0"]:
+                continue
+            if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", parts[2]) and parts[4].isdigit():
+                routes.append((int(parts[4]), parts[2]))
 
         if routes:
             return min(routes)[1]
@@ -86,82 +122,92 @@ def get_gateway():
 
 def get_network_info():
     gateway = get_gateway()
+    hosts = EXTERNAL_PING_HOSTS.copy()
+    if gateway:
+        hosts["gateway_ping"] = gateway
 
-    return {
-        "gateway_ping": measure_ping(gateway) if gateway else None,
-        "cloudflare_ping": measure_ping("1.1.1.1"),
-        "google_ping": measure_ping("8.8.8.8")
-    }
+    with ThreadPoolExecutor(max_workers=len(hosts)) as executor:
+        pending = {key: executor.submit(measure_ping, host) for key, host in hosts.items()}
+        results = dict.fromkeys(PING_LIMITS)
+        results.update({key: future.result() for key, future in pending.items()})
+    return results
+
 
 def diagnose_pc(pc):
-    issues = []
-
-    if pc["cpu_percent"] >= 90:
-        issues.append("CPUの負荷が高くなっています。")
-
-    if pc["memory_percent"] >= 90:
-        issues.append("メモリ不足の可能性があります。")
-
-    if pc["disk_percent"] >= 95:
-        issues.append("ストレージの空き容量が不足しています。")
-
-    if issues:
-        return {
-            "level": "warning",
-            "message": " ".join(issues)
-        }
-
+    triggered = [rule for key, rule in PC_RULES.items() if pc[key] >= rule["limit"]]
+    advice = None
+    if not triggered and pc["memory_percent"] >= 75:
+        advice = (
+            f"メモリの残りは{pc['memory_available']}GBです。"
+            "動作が重い場合は不要なタブを閉じてみましょう。"
+        )
     return {
-        "level": "normal",
-        "message": "計測したPC項目に目立った異常はありません。"
+        "level": "warning" if triggered else "normal",
+        "message": " ".join(rule["message"] for rule in triggered)
+        or "計測したPC項目に目立った異常はありません。",
+        "issues": [{"part": rule["part"], "advice": rule["advice"]} for rule in triggered],
+        "advice": advice,
     }
+
+
+def ping_level(value, limit):
+    if value is None:
+        return "unknown"
+    return "warning" if value >= limit else "normal"
 
 
 def diagnose_network(network):
-    gateway = network["gateway_ping"]
+    gateway_level = ping_level(network["gateway_ping"], PING_LIMITS["gateway_ping"])
+    external_levels = {ping_level(network[key], PING_LIMITS[key]) for key in EXTERNAL_PING_HOSTS}
+    issues = []
 
-    values = [
-        network["cloudflare_ping"],
-        network["google_ping"]
-    ]
+    if external_levels == {"unknown"}:
+        external_level = "unknown"
+        message = "外部への応答を確認できません。"
+    elif "normal" not in external_levels:
+        external_level = "warning"
+        message = "外部への通信経路に問題がある可能性があります。"
+    elif external_levels != {"normal"}:
+        external_level = "warning"
+        message = "一部の外部通信先への応答に注意が必要です。"
+    else:
+        external_level = "normal"
+        message = "計測した外部通信先への応答は良好です。"
 
-    if all(v is None for v in values):
-        if gateway is None:
-            message = "ルーター・外部通信ともに応答を確認できません。"
-        else:
-            message = "ルーターには応答がありますが、外部への応答を確認できません。"
+    if gateway_level == "warning":
+        message = "ルーターへの応答が遅くなっています。 " + message
+        issues.append({
+            "part": "ルーターへの通信",
+            "advice": "Wi-Fiの接続状況やルーターとの距離を確認しましょう。",
+        })
+    elif gateway_level == "unknown" and external_level == "unknown":
+        message = "ルーター・外部通信ともに応答を確認できません。"
 
-        return {
-            "level": "unknown",
-            "message": message
-        }
-
-    if all(v is None or v >= 100 for v in values):
-        if gateway is not None and gateway >= 30:
-            message = "ローカルネットワークを含む通信遅延の可能性があります。"
-        else:
-            message = "外部への通信経路に問題がある可能性があります。"
-
-        return {
-            "level": "warning",
-            "message": message
-        }
-
-    if any(v is None or v >= 100 for v in values):
-        return {
-            "level": "warning",
-            "message": "一部の外部通信先への応答に注意が必要です。"
-        }
+    if external_level == "warning":
+        issues.append({
+            "part": "外部への通信",
+            "advice": "他の端末でも同じ通信不調が起きているか確認しましょう。",
+        })
 
     return {
-        "level": "normal",
-        "message": "計測した外部通信先への応答は良好です。"
+        "level": "warning" if issues else external_level,
+        "message": message,
+        "issues": issues,
+        "gateway_level": gateway_level,
+        "external_level": external_level,
     }
 
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template(
+        "index.html",
+        services=SERVICES,
+        limits={
+            "pc": {key: rule["limit"] for key, rule in PC_RULES.items()},
+            "network": PING_LIMITS,
+        },
+    )
 
 
 @app.route("/api/pc")
@@ -177,24 +223,14 @@ def network_api():
     network["diagnosis"] = diagnose_network(network)
     return jsonify(network)
 
-services = {
-    "youtube": "www.youtube.com",
-    "google": "www.google.com",
-    "github": "github.com",
-    "discord": "discord.com",
-    "steam": "store.steampowered.com",
-    "x": "x.com"
-}
-
 
 @app.route("/api/service/<name>")
 def check_service(name):
-
-    if name not in services:
+    service = SERVICES.get(name)
+    if service is None:
         return jsonify({"error": "未対応のサービス"}), 400
 
-    host = services[name]
-    connection = http.client.HTTPSConnection(host, timeout=4)
+    connection = http.client.HTTPSConnection(service["host"], timeout=4)
 
     try:
         start = time.perf_counter()

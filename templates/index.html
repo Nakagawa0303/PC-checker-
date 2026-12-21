@@ -9,6 +9,7 @@
 
     <link rel="icon" type="image/png" href="/static/logo.png">
     <link rel="stylesheet" href="/static/style.css">
+    <script id="diagnosis-limits" type="application/json">{{ limits | tojson }}</script>
     <script src="/static/app.js" defer></script>
 </head>
 
@@ -46,9 +47,9 @@
             onclick="switchPage('details')">
             詳細情報
         </button>
-<button type="button" onclick="investigate()">
-    不調・遅延の原因調査
-</button>
+        <button type="button" onclick="investigate()">
+            不調・遅延の原因調査
+        </button>
     </nav>
 
     <main>
@@ -95,7 +96,7 @@
 
                     <div class="route-node unknown" id="route-service">
                         <div class="device-icon server-icon"></div>
-                        <strong>利用先サービス</strong>
+                        <strong id="route-service-name">利用先サービス</strong>
                         <small id="route-service-text">未測定</small>
                     </div>
 
@@ -123,27 +124,20 @@
 
             </div>
 
-<div class="service-check">
+            <div class="service-check">
+                <select id="service-select" aria-label="診断するサービス"
+                    onchange="resetService()">
+                    {% for key, service in services.items() %}
+                        <option value="{{ key }}">{{ service.label }}</option>
+                    {% endfor %}
+                </select>
 
-    <select id="service-select" aria-label="診断するサービス"
-        onchange="resetService()">
+                <button id="service-button" onclick="checkService()">
+                    接続を確認
+                </button>
+            </div>
 
-        <option value="youtube">YouTube</option>
-        <option value="google">Google</option>
-        <option value="github">GitHub</option>
-        <option value="discord">Discord</option>
-        <option value="steam">Steam</option>
-        <option value="x">X</option>
-
-    </select>
-
-    <button id="service-button" onclick="checkService()">
-        接続を確認
-    </button>
-
-</div>
-
-<p id="service-result" aria-live="polite"></p>
+            <p id="service-result" aria-live="polite"></p>
 
             <!-- 個別診断結果 -->
             <section class="overview">
@@ -181,6 +175,7 @@
                 <section>
 
                     <h2>PCの状態</h2>
+                    <small id="pc-measurement-time">計測中...</small>
 
                     <div class="metric">
 
@@ -228,6 +223,7 @@
                 <section>
 
                     <h2>通信の状態</h2>
+                    <small id="network-measurement-time">計測中...</small>
 
                     <h3>応答時間の推移（ms）</h3>
 
@@ -280,22 +276,17 @@
         </div>
 
     </main>
-<dialog id="investigation">
-
-    <h2>不調・遅延の原因調査</h2>
-
-    <p id="investigation-result"></p>
-
-    <small>
-        計測結果に基づく原因候補です。
-        実際の不調の原因を断定するものではありません。
-    </small>
-
-    <form method="dialog">
-        <button>閉じる</button>
-    </form>
-
-</dialog>
+    <dialog id="investigation" aria-labelledby="investigation-title">
+        <h2 id="investigation-title">不調・遅延の原因調査</h2>
+        <p id="investigation-result"></p>
+        <small>
+            計測結果に基づく原因候補です。
+            実際の不調の原因を断定するものではありません。
+        </small>
+        <form method="dialog">
+            <button>閉じる</button>
+        </form>
+    </dialog>
 </body>
 
 </html>
