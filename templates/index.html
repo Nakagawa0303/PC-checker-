@@ -150,6 +150,7 @@
                     <p id="pc-message">
                         情報を取得しています。
                     </p>
+                    <small id="pc-load"></small>
                 </div>
 
                 <div>
@@ -187,6 +188,15 @@
                         <progress id="cpu-bar"
                             max="100" value="0"></progress>
 
+                    </div>
+
+                    <div class="metric">
+                        <label for="gpu-bar">
+                            GPU（3D）
+                            <strong id="gpu-value">--</strong>
+                        </label>
+                        <progress id="gpu-bar" max="100" value="0"></progress>
+                        <small id="gpu-detail"></small>
                     </div>
 
                     <div class="metric">
@@ -234,6 +244,7 @@
                         直近60秒　青：Cloudflare　灰：Google
                     </small>
 
+                    <h3>Cloudflareへの通信（直近60秒）</h3>
                     <div class="network-row">
                         <span>反応の速さ</span>
                         <strong id="latency">--</strong>
@@ -262,10 +273,6 @@
                             Google：
                             <span id="google-ping">--</span>
                         </p>
-
-                        <small>
-                            各統計値はCloudflareへの計測結果を使用しています。
-                        </small>
 
                     </details>
 

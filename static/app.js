@@ -183,6 +183,15 @@ function showMetric(name, value) {
 
 function renderPC(data) {
     showMetric("cpu", data?.cpu_percent);
+    showMetric("gpu", data?.gpu_percent);
+    const gpu = data?.gpu_percent == null ? "取得不可" : data.gpu_percent + "%";
+    setText("pc-load", data ? "CPU " + data.cpu_percent + "%　GPU（3D）" + gpu : "");
+    const memory = [];
+    if (data?.gpu_dedicated_mib != null) memory.push("専用 " + data.gpu_dedicated_mib + " MiB");
+    if (data?.gpu_shared_mib != null) memory.push("共有 " + data.gpu_shared_mib + " MiB");
+    setText("gpu-detail", data && data.gpu_percent == null
+        ? "この環境ではGPUの3D使用率を取得できません。"
+        : memory.length ? "GPUメモリ使用量　" + memory.join(" / ") : "");
     showMetric("memory", data?.memory_percent);
     showMetric("disk", data?.disk_percent);
 
@@ -361,6 +370,7 @@ async function checkService() {
 const reportMetrics = {
     pc: {
         cpu_percent: "CPU使用率",
+        gpu_percent: "GPU（3D）使用率",
         memory_percent: "メモリ使用率",
         disk_percent: "ストレージ使用率"
     },

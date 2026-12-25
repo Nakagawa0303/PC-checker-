@@ -9,6 +9,8 @@ import psutil
 from flask import Flask, jsonify, render_template
 from werkzeug.serving import make_server
 
+from gpu import sample_gpu
+
 app = Flask(__name__)
 
 PC_RULES = {
@@ -17,6 +19,12 @@ PC_RULES = {
         "part": "CPU",
         "message": "CPUの負荷が高くなっています。",
         "advice": "使用していないアプリを閉じてみましょう。",
+    },
+    "gpu_percent": {
+        "limit": 95,
+        "part": "GPU（3D）",
+        "message": "GPUの描画負荷が高くなっています。",
+        "advice": "映像がカクつく場合は、ゲームの画質やFPS上限を下げてみましょう。",
     },
     "memory_percent": {
         "limit": 90,
@@ -49,11 +57,13 @@ SERVICES = {
 
 
 def get_pc_info():
-    cpu = psutil.cpu_percent(interval=1)
+    with sample_gpu() as gpu:
+        cpu = psutil.cpu_percent(interval=1)
     memory = psutil.virtual_memory()
     disk = psutil.disk_usage("C:/")
 
     return {
+        **gpu,
         "cpu_percent": cpu,
         "cpu_count": psutil.cpu_count(),
         "memory_percent": memory.percent,
@@ -134,7 +144,8 @@ def get_network_info():
 
 
 def diagnose_pc(pc):
-    triggered = [rule for key, rule in PC_RULES.items() if pc[key] >= rule["limit"]]
+    triggered = [rule for key, rule in PC_RULES.items()
+                 if pc.get(key) is not None and pc[key] >= rule["limit"]]
     advice = None
     if not triggered and pc["memory_percent"] >= 75:
         advice = (
